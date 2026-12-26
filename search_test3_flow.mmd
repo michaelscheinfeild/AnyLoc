@@ -1,0 +1,57 @@
+flowchart TD
+    radioFrames["RADIO frames.csv<br/>First 20 unique frame IDs"] --> loadFrame["Load query frame + nearest GPS"]
+    loadFrame --> queryImage["Query RGB frame"]
+    loadFrame --> gps["GPS lat/lon + velocity<br/>Heading and speed"]
+
+    ortho["Orthophoto TIFF"] --> tiles["512x512 orthophoto tiles<br/>25% overlap"]
+    gps --> angleFilter["Heading/radius filter<br/>1 km / 2 km<br/>Offsets -10, 0, +10 deg<br/>Tolerance 10 deg"]
+    tiles --> angleFilter
+    angleFilter --> filtered["Filtered candidate tiles<br/>Current union is about 40 deg<br/>approximately +/-20 deg"]
+
+    queryImage --> dinoQuery["DINOv2-ViTg14 forward<br/>Layer 31, value facet"]
+    filtered --> dinoTiles["DINOv2-ViTg14 forward<br/>One forward per filtered tile"]
+    dinoQuery --> vlad["VLAD global descriptor<br/>32 clusters, aerial vocabulary"]
+    dinoTiles --> vlad
+    vlad --> cosine["Cosine similarity"]
+    cosine --> top5["AnyLoc-VLAD top-5 candidates"]
+
+    top5 --> rotationChoice["Rotation comparison<br/>Three frames, 1 km / 2 km"]
+    queryImage --> originalMode["Mode 1: original frame<br/>Original query + original tile"]
+    queryImage --> northMode["Mode 2: frame rotated north<br/>Inverse rotation maps camera points back"]
+    queryImage --> orthoMode["Mode 3: original frame<br/>Rotate orthophoto by +/- heading"]
+    filtered --> orthoMode
+    orthoMode --> cropBlack["Crop valid-mask bounding box<br/>Remove black rotated background<br/>Map RoMa points back to original tile"]
+    rotationChoice --> originalMode
+    rotationChoice --> northMode
+    rotationChoice --> orthoMode
+    originalMode --> roma["RoMa deep-network forward<br/>Query vs candidate tile"]
+    northMode --> roma
+    cropBlack --> roma
+    roma --> dense["Dense RoMa correspondences"]
+
+    dense --> fMatrix["Fundamental-matrix RANSAC<br/>cv2.findFundamentalMat"]
+    fMatrix --> cameraRays["Remove lens distortion<br/>Convert retained points to camera rays"]
+    cameraRays --> world["Convert ortho points to local east/north<br/>Sample DTM height"]
+    world --> pnp["PnP RANSAC<br/>Normalized world points + camera rays"]
+    pnp --> pnpMetrics["PnP status, inliers,<br/>GPS discrepancy, reprojection error"]
+
+    top5 --> fusion["Candidate-level top-5 fusion<br/>45% F-matrix inlier ratio<br/>45% PnP inlier ratio<br/>10% distance confidence"]
+    pnpMetrics --> fusion
+    fusion --> selected["Selected AnyLoc candidate"]
+
+    radioFrames --> radio["Existing RADIO selected result<br/>PnP-GPS discrepancy"]
+    selected --> compare["Compare RADIO vs AnyLoc"]
+    radio --> compare
+    compare --> outputs["Outputs<br/>PDF: map + 1x6 top-5 + bars + tables<br/>CSV: detailed + summary"]
+
+    classDef input fill:#dbeafe,stroke:#1d4ed8,color:#111827,stroke-width:2px;
+    classDef network fill:#ede9fe,stroke:#6d28d9,color:#111827,stroke-width:2px;
+    classDef geometry fill:#dcfce7,stroke:#15803d,color:#111827,stroke-width:2px;
+    classDef fusion fill:#fef3c7,stroke:#b45309,color:#111827,stroke-width:2px;
+    classDef output fill:#f3f4f6,stroke:#374151,color:#111827,stroke-width:2px;
+
+    class radioFrames,ortho,loadFrame,queryImage,gps input;
+    class dinoQuery,dinoTiles,vlad,roma network;
+    class angleFilter,filtered,rotationChoice,originalMode,northMode,orthoMode,cropBlack,fMatrix,cameraRays,world,pnp geometry;
+    class top5,cosine,fusion,selected fusion;
+    class radio,compare,outputs output;

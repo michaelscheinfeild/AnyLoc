@@ -12,6 +12,16 @@ import fast_pytorch_kmeans as fpk
 from typing import Literal, Union, List
 
 
+_DINO_V2_HUB_DIR = os.path.abspath(
+    os.path.join(
+        os.path.dirname(__file__),
+        "..",
+        "dinov2_compat",
+        "dinov2-81b2b6419385a321287de91e00282ef7cbd26f94",
+    )
+)
+
+
 # %%
 # List of downloads (for testing and data)
 od_down_links = {
@@ -50,7 +60,7 @@ class DinoV2ExtractFeatures:
         """
         self.vit_type: str = dino_model
         self.dino_model: nn.Module = torch.hub.load(
-                'facebookresearch/dinov2', dino_model)
+                _DINO_V2_HUB_DIR, dino_model, source="local")
         self.device = torch.device(device)
         self.dino_model = self.dino_model.eval().to(self.device)
         self.layer: int = layer
